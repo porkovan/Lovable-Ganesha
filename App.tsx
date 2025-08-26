@@ -3,11 +3,18 @@ import { Header } from './components/Header';
 import { UserInputForm } from './components/UserInputForm';
 import { LoadingScreen } from './components/LoadingScreen';
 import { ResultDisplay } from './components/ResultDisplay';
+import { AdminView } from './components/AdminView';
+import { PasswordPrompt } from './components/PasswordPrompt';
+import { ChartBarIcon } from './components/icons';
 import type { TemplateStyle } from './types';
 import { generateBlessing, generateGreetingCard } from './services/geminiService';
 
+type View = 'app' | 'admin';
+
 const App: React.FC = () => {
   const [name, setName] = useState<string>('');
+  const [mobileNumber, setMobileNumber] = useState<string>('');
+  const [city, setCity] = useState<string>('');
   const [style, setStyle] = useState<TemplateStyle | null>(null);
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -17,45 +24,64 @@ const App: React.FC = () => {
   const [generatedBlessing, setGeneratedBlessing] = useState<string | null>(null);
   const [generatedImageUrl, setGeneratedImageUrl] = useState<string | null>(null);
 
+  const [view, setView] = useState<View>('app');
+  const [isPasswordPromptVisible, setIsPasswordPromptVisible] = useState<boolean>(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+
+
   const resetState = () => {
     setName('');
+    setMobileNumber('');
+    setCity('');
     setStyle(null);
     setIsLoading(false);
     setError(null);
     setGeneratedBlessing(null);
     setGeneratedImageUrl(null);
+    setView('app');
   };
 
   /**
-   * Logs usage data to a backend.
-   * NOTE: This is a placeholder. A real backend server is required to receive this data.
+   * Logs usage data to the browser's localStorage.
    */
-  const logUsageData = async (data: { name: string; style: TemplateStyle; blessing: string; imageUrl: string; }) => {
+  const logUsageData = (data: { name: string; mobileNumber: string; city: string; style: TemplateStyle; blessing: string; imageUrl: string; }) => {
     try {
-      /*
-       * IMPORTANT: For this to work, you must create a backend server with an API endpoint
-       * that accepts POST requests at '/api/log-generation'. This function sends the
-       * generated data to that endpoint. Without a backend, this request will fail silently
-       * in the browser's developer console.
-      */
-      await fetch('/api/log-generation', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ ...data, createdAt: new Date().toISOString() }),
-      });
-      // No need to handle the response for a simple log, but you could add logging here.
+      const logs = JSON.parse(localStorage.getItem('ganeshaAppLogs') || '[]');
+      logs.push({ ...data, createdAt: new Date().toISOString() });
+      localStorage.setItem('ganeshaAppLogs', JSON.stringify(logs));
     } catch (err) {
-      // We don't want to bother the user if logging fails, so we just log it to the console.
-      console.warn('Could not log usage data to backend.', err);
+      console.warn('Could not log usage data to localStorage.', err);
+    }
+  };
+
+  const handleAdminClick = () => {
+    if (view === 'admin') {
+      setView('app');
+    } else {
+      setIsPasswordPromptVisible(true);
+    }
+  };
+
+  const handlePasswordSubmit = (password: string) => {
+    // In a real app, use an environment variable for the password.
+    if (password === '9449') {
+      setView('admin');
+      setIsPasswordPromptVisible(false);
+      setPasswordError(null);
+    } else {
+      setPasswordError('Incorrect password. Please try again.');
     }
   };
 
 
   const handleGeneration = useCallback(async () => {
-    if (!name || !style) {
-      setError("Please enter your name and select a style.");
+    const mobileRegex = /^\d{10}$/;
+    if (!name || !style || !mobileNumber || !city) {
+      setError("Please fill in all the details.");
+      return;
+    }
+    if (!mobileRegex.test(mobileNumber)) {
+      setError("Please enter a valid 10-digit mobile number.");
       return;
     }
     
@@ -66,7 +92,6 @@ const App: React.FC = () => {
 
     try {
       setLoadingMessage('Painting your divine greeting card...');
-      // Start both generations in parallel
       const blessingPromise = generateBlessing(name);
       const mediaPromise = generateGreetingCard(name, style);
       
@@ -75,9 +100,10 @@ const App: React.FC = () => {
       setGeneratedBlessing(blessingResult);
       setGeneratedImageUrl(mediaResult);
 
-      // Log the successful generation. This is a non-blocking "fire-and-forget" call.
       logUsageData({
         name,
+        mobileNumber,
+        city,
         style,
         blessing: blessingResult,
         imageUrl: mediaResult,
@@ -89,7 +115,7 @@ const App: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [name, style]);
+  }, [name, style, mobileNumber, city]);
 
   const hasResult = generatedBlessing && generatedImageUrl;
 
@@ -102,27 +128,53 @@ const App: React.FC = () => {
       <div className="relative z-10 container mx-auto p-4 sm:p-6 md:p-8 max-w-4xl">
         <Header />
         <main key={hasResult ? 'result' : 'form'} className="mt-6 animate-fadeInUp">
-          {isLoading && <LoadingScreen message={loadingMessage} />}
-          {!isLoading && !hasResult && (
-            <UserInputForm
-              name={name}
-              setName={setName}
-              selectedStyle={style}
-              setSelectedStyle={setStyle}
-              onGenerate={handleGeneration}
-              error={error}
-            />
-          )}
-          {!isLoading && hasResult && (
-            <ResultDisplay
-              name={name}
-              blessing={generatedBlessing!}
-              imageUrl={generatedImageUrl}
-              onReset={resetState}
-            />
+          {view === 'app' ? (
+            <>
+              {isLoading && <LoadingScreen message={loadingMessage} />}
+              {!isLoading && !hasResult && (
+                <UserInputForm
+                  name={name}
+                  setName={setName}
+                  mobileNumber={mobileNumber}
+                  setMobileNumber={setMobileNumber}
+                  city={city}
+                  setCity={setCity}
+                  selectedStyle={style}
+                  setSelectedStyle={setStyle}
+                  onGenerate={handleGeneration}
+                  error={error}
+                />
+              )}
+              {!isLoading && hasResult && (
+                <ResultDisplay
+                  name={name}
+                  blessing={generatedBlessing!}
+                  imageUrl={generatedImageUrl}
+                  onReset={resetState}
+                />
+              )}
+            </>
+          ) : (
+            <AdminView onBack={() => setView('app')} />
           )}
         </main>
+        <footer className="text-center py-4 mt-8">
+          <button onClick={handleAdminClick} className="text-sm text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-2 mx-auto px-4 py-2 rounded-full hover:bg-orange-100">
+             <ChartBarIcon className="w-4 h-4" />
+             {view === 'app' ? 'Admin Analytics' : 'Back to App'}
+          </button>
+        </footer>
       </div>
+      {isPasswordPromptVisible && (
+        <PasswordPrompt
+          onSubmit={handlePasswordSubmit}
+          onClose={() => {
+            setIsPasswordPromptVisible(false);
+            setPasswordError(null);
+          }}
+          error={passwordError}
+        />
+      )}
     </div>
   );
 };
